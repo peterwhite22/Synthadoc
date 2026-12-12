@@ -337,7 +337,7 @@ def _refusal(needed: str | None) -> str:
     """Why chat will not run this. Names the missing scope; never cached."""
     if needed is None:
         return "**Not permitted.** This action is not available through chat."
-    return (f"**Not permitted.** Your key cannot run this action; it needs the {needed} scope. "
+    return (f"**Not permitted.** Your role cannot run this action; it needs the {needed} scope. "
             "Ask someone whose role includes it.")
 
 
