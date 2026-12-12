@@ -187,3 +187,54 @@ def test_an_audit_failure_does_not_undo_or_fail_the_action(client, tmp_wiki, mon
     _stage(tmp_wiki, "keep")
     assert client.post("/candidates/keep/promote").status_code == 200
     assert (tmp_wiki / "wiki" / "keep.md").exists()
+
+
+def _index(wiki):
+    (wiki / "wiki" / "index.md").write_text("# Index\n", encoding="utf-8")
+    return lambda: (wiki / "wiki" / "index.md").read_text(encoding="utf-8")
+
+
+def test_promote_all_moves_every_page_before_anything_else_can_run(client, tmp_wiki, monkeypatch):
+    """A decision made meanwhile by someone else must not break the batch halfway."""
+    index = _index(tmp_wiki)
+    _stage(tmp_wiki, "a-page")
+    other = _stage(tmp_wiki, "b-page")
+
+    async def decides_meanwhile(*_args, **_kwargs):
+        other.unlink(missing_ok=True)
+    monkeypatch.setattr("synthadoc.storage.log.AuditDB.write_event", decides_meanwhile)
+
+    response = client.post("/candidates/promote-all")
+    assert response.status_code == 200
+    assert response.json()["promoted"] == ["a-page", "b-page"]
+    assert "[[a-page]]" in index() and "[[b-page]]" in index()
+
+
+@pytest.mark.parametrize("route,key", [("promote-all", "promoted"), ("discard-all", "discarded")])
+def test_a_page_that_vanished_is_skipped_and_not_reported(client, tmp_wiki, monkeypatch, route, key):
+    index = _index(tmp_wiki)
+    _stage(tmp_wiki, "a-page")
+    gone = _stage(tmp_wiki, "b-page")
+    real_glob = type(gone).glob
+
+    def listed_then_removed(self, pattern):
+        found = list(real_glob(self, pattern))
+        if self.name == "candidates":
+            gone.unlink(missing_ok=True)          # handled elsewhere after the listing
+        return iter(found)
+    monkeypatch.setattr(type(gone), "glob", listed_then_removed)
+
+    response = client.post(f"/candidates/{route}")
+    assert response.status_code == 200
+    assert response.json()[key] == ["a-page"]
+    assert "b-page" not in index()
+    monkeypatch.undo()
+    assert [e for e, _ in _events(client)] == [f"candidate_{key}"]
+
+
+def test_only_an_admin_sees_server_paths_in_sources(roles):
+    client, made, wiki = roles
+    outside = str(wiki.parent / "private-folder" / "notes.pdf")
+    _stage(wiki, "leaky", f"---\ntitle: L\nsources:\n- file: '{outside}'\n---\nbody\n")
+    shown = client.get("/candidates/leaky", headers=made["contributor"]).json()["sources"]
+    assert shown and "private-folder" not in shown[0]

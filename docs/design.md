@@ -1132,7 +1132,7 @@ A user signs in with a name and password and stays signed in by cookie. API keys
 - **Temporary passwords.** A session whose user must change the password can reach only `/auth/me`, `/auth/password` and `/auth/logout`.
 - **Plain HTTP.** Sign-in is refused unless the connection is HTTPS or comes from this machine; behind a proxy only HTTPS counts.
 - **Web console.** With authentication on, the console shows a sign-in screen, lets the user change the password and sign out, and keeps every tab of a browser on one user. It offers only the controls and suggestions the role can run; the server is what enforces it.
-- **Reviewing staged pages.** The console has a Review view for pages waiting in `wiki/candidates/`: whoever may ingest can read them; promoting and discarding need `operate`, apply to the text that was read, and are recorded in the audit log.
+- **Reviewing staged pages.** The console has a Review view for pages waiting in `wiki/candidates/`: whoever may ingest can read them; promoting and discarding need `operate`, apply to the text that was read, and are recorded in the audit log when they go through the server (the CLI's `candidates discard` deletes the file directly and is not recorded).
 - **Routes.** `/auth/login` (public), `/auth/logout`, `/auth/me`, `/auth/password`. Passwords, tokens and CSRF tokens never reach a log, error or URL.
 - **Known limits.** No cap on a user's live sessions, and the failure counters are in memory; both are revisited with rate limits.
 

@@ -342,20 +342,29 @@ def _refusal(needed: str | None) -> str:
 
 
 # An order to decide on a staged page: the verb, then what to decide on, and nothing else.
+# A single word or name (group "name") counts only if it names a page: see below.
 _CANDIDATE_CMD_RE = re.compile(
     r"^\s*(?:please\s+|(?:can|could|would)\s+you\s+(?:please\s+)?)?(?:promote|discard)\s+"
     r"(?:(?:all\s+)?(?:the\s+)?candidates?(?:\s+pages?)?"
     r"|candidate\s+[\w-]+"
-    r"|\w+(?:-\w+)+)"
+    r"|[\"'\[]*(?P<name>[\w-]+)(?:\.md)?[\"'\]]*)"
     r"\s*[.!?]?\s*$",
     re.IGNORECASE,
 )
 
 
-def is_candidate_command(question: str) -> bool:
+def is_candidate_command(question: str, wiki_root: Path) -> bool:
     """True for "promote <page>" and the like. Chat never carries these out: promoting is
-    approving text, so it is done where the text can be read."""
-    return _CANDIDATE_CMD_RE.match(question) is not None
+    approving text, so it is done where the text can be read.
+
+    "promote edvac" and "promote open-source" look alike; only a staged or wiki page of that
+    name makes it an order."""
+    match = _CANDIDATE_CMD_RE.match(question)
+    if match is None:
+        return False
+    name = match.group("name")
+    return name is None or any(
+        (wiki_root / "wiki" / folder / f"{name}.md").is_file() for folder in ("candidates", ""))
 
 
 class ActionAgent(BaseAgent):
@@ -399,7 +408,7 @@ class ActionAgent(BaseAgent):
         CLARIFY_STORE_PREFIX), so chip replies route back to the action agent
         even after one or more answers have been appended to the history.
         """
-        if _ACTION_RE.search(question) or is_candidate_command(question):
+        if _ACTION_RE.search(question) or is_candidate_command(question, self._wiki_root):
             return True
         if history and _REPEAT_RE.search(question):
             # "run it again" / "repeat" / "again" — route to action agent so the
@@ -465,7 +474,7 @@ class ActionAgent(BaseAgent):
 
     async def _run(self, question: str, history: list[dict] | None = None) -> Optional[ActionResult]:
         """Extract action + params from question and execute. Returns None if not an action."""
-        if is_candidate_command(question):
+        if is_candidate_command(question, self._wiki_root):
             return ActionResult(action_type="candidate_review", success=True,
                                 message=self._candidate_reply())
         resolved = await self._extract_action(question, history)
@@ -530,7 +539,7 @@ class ActionAgent(BaseAgent):
         # Emit immediately so the UI shows activity while _extract() waits for the LLM.
         yield {"event": "tool_progress", "data": {"tool": "_init", "message": "Analyzing your request..."}}
 
-        if is_candidate_command(question):
+        if is_candidate_command(question, self._wiki_root):
             yield {"event": "token", "data": {"text": self._candidate_reply()}}
             yield {"event": "citations", "data": {"citations": []}}
             yield {"event": "done", "data": {"citations": [], "gap": False, "cacheable": False}}

@@ -2723,7 +2723,7 @@ def create_app(wiki_root: Path, max_body_bytes: int = _MAX_BODY_BYTES, enable_mc
         return [_cand_summary(p, _cand_front(p)[0]) for p in pages]
 
     @app.get("/candidates/{slug}")
-    async def candidates_read(slug: str):
+    async def candidates_read(slug: str, request: Request):
         path = _page_file(_cand_dir(), slug)
         if not path.exists():
             raise HTTPException(404, f"Candidate '{slug}' not found.")
@@ -2732,7 +2732,7 @@ def create_app(wiki_root: Path, max_body_bytes: int = _MAX_BODY_BYTES, enable_mc
         sources = front.get("sources")
         files = [str(s["file"]) for s in (sources if isinstance(sources, list) else [])
                  if isinstance(s, dict) and s.get("file")]
-        return {**_cand_summary(path, front), "sources": files,
+        return {**_cand_summary(path, front), "sources": _visible(request, files),
                 "body": body.lstrip("\n"), "version": version}
 
     def _queue_overview_if_empty(background_tasks: BackgroundTasks, cd: Path, action: str) -> None:
@@ -2753,18 +2753,23 @@ def create_app(wiki_root: Path, max_body_bytes: int = _MAX_BODY_BYTES, enable_mc
         pages = sorted(cd.glob("*.md")) if cd.exists() else []
         promoted = []
         new_pages = []  # only pages that didn't already exist in wiki/
-        for src in pages:
+        for src in pages:                      # no await here: nothing else runs between moves
             dest = wd / src.name
             is_new = not dest.exists()
-            title = _cand_page_title(src)
-            shutil.move(str(src), str(dest))
+            try:
+                title = _cand_page_title(src)
+                shutil.move(str(src), str(dest))
+            except FileNotFoundError:
+                continue                       # handled elsewhere since the listing
             promoted.append((src.stem, title))
-            await _record_decision(request, "candidate_promoted",
-                                   {"slug": src.stem, "updated": not is_new})
             if is_new:
                 new_pages.append((src.stem, title))
         if new_pages:
             _cand_add_to_index(wd, new_pages)
+        added = {s for s, _ in new_pages}
+        for slug, _ in promoted:
+            await _record_decision(request, "candidate_promoted",
+                                   {"slug": slug, "updated": slug not in added})
         if promoted:
             _queue_overview_if_empty(background_tasks, cd, f"promoted {len(promoted)} page(s) to wiki")
             orch = app.state.orch
@@ -2778,9 +2783,13 @@ def create_app(wiki_root: Path, max_body_bytes: int = _MAX_BODY_BYTES, enable_mc
         pages = sorted(cd.glob("*.md")) if cd.exists() else []
         discarded = []
         for src in pages:
-            src.unlink(missing_ok=True)
+            try:
+                src.unlink()
+            except FileNotFoundError:
+                continue                       # handled elsewhere since the listing
             discarded.append(src.stem)
-            await _record_decision(request, "candidate_discarded", {"slug": src.stem})
+        for slug in discarded:
+            await _record_decision(request, "candidate_discarded", {"slug": slug})
         if discarded:
             background_tasks.add_task(app.state.orch.refresh_overview)
             logger.info("candidates: discarded %d page(s) — overview.md refresh queued", len(discarded))

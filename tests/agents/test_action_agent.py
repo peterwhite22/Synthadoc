@@ -3834,6 +3834,7 @@ def test_scope_refusal_speaks_of_the_role_not_a_key():
     "can you promote candidate edvac", "Discard the candidate pages.",
 ])
 def test_a_candidate_command_is_recognised(tmp_path, question):
+    _page(tmp_path, "candidates", "generations-of-computing.md")
     agent, _ = _make_agent(tmp_path, "{}")
     assert agent.detect(question) is True
 
@@ -3843,9 +3844,9 @@ def test_a_candidate_command_is_recognised(tmp_path, question):
     "Why did they discard punched cards?",
     "discard candidates that are older than a week and then lint",
 ])
-def test_an_ordinary_sentence_is_not_a_candidate_command(question):
+def test_an_ordinary_sentence_is_not_a_candidate_command(tmp_path, question):
     from synthadoc.agents.action_agent import is_candidate_command
-    assert is_candidate_command(question) is False
+    assert is_candidate_command(question, tmp_path) is False
 
 
 _REVIEW_TAB = ("Chat does not promote or discard pages. Open the **Review** tab, read the page, "
@@ -3862,6 +3863,7 @@ _ASK_SOMEONE = "Only an operator or admin can promote or discard. Ask one of the
 async def test_a_candidate_command_is_answered_without_a_model(tmp_path, scopes, reply):
     agent, provider = _make_agent(tmp_path, "{}")
     agent._scopes = frozenset(scopes)
+    _page(tmp_path, "candidates", "generations-of-computing.md")
 
     result = await agent.run("promote generations-of-computing")
     assert result.message == reply
@@ -3871,3 +3873,28 @@ async def test_a_candidate_command_is_answered_without_a_model(tmp_path, scopes,
     done = [e for e in events if e["event"] == "done"]
     assert done and done[0]["data"]["cacheable"] is False
     assert provider.complete.await_count == 0
+
+
+def _page(root, *parts):
+    path = root.joinpath("wiki", *parts)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("x", encoding="utf-8")
+
+
+@pytest.mark.parametrize("question", [
+    "promote edvac", 'promote "edvac"', "Discard [[edvac]]", "promote edvac.md", "promote eniac",
+])
+def test_a_page_name_is_enough_when_such_a_page_exists(tmp_path, question):
+    _page(tmp_path, "candidates", "edvac.md")
+    _page(tmp_path, "eniac.md")
+    agent, _ = _make_agent(tmp_path, "{}")
+    assert agent.detect(question) is True
+
+
+@pytest.mark.parametrize("question", [
+    "promote open-source", "Discard e-waste?", "promote it", "promote ../index",
+])
+def test_a_word_that_names_no_page_is_an_ordinary_sentence(tmp_path, question):
+    _page(tmp_path, "index.md")
+    agent, _ = _make_agent(tmp_path, "{}")
+    assert agent.detect(question) is False
