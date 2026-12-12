@@ -115,6 +115,16 @@ describe("what /auth/me answers", () => {
 });
 
 describe("signing in", () => {
+    it("says what Synthadoc is, under the heading", async () => {
+        stubFetch({ "/auth/me": [reply(401)] });
+        show();
+        await screen.findByRole("button", { name: "Sign in" });
+        const heading = screen.getByRole("heading", { name: "Sign in to Synthadoc" });
+        expect(heading.nextElementSibling?.textContent).toBe(
+            "An open-source LLM knowledge compilation engine that turns raw documents into "
+            + "structured, local-first wikis.");
+    });
+
     it("shows the failure, keeps the name, and sends one request per submit", async () => {
         stubFetch({ "/auth/me": [reply(401)],
                     "/auth/login": [reply(401, { detail: "Invalid user name or password" })] });
