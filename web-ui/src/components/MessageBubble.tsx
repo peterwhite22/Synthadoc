@@ -8,6 +8,7 @@ import { markdownComponents } from "../markdownComponents";
 import type { Message } from "../useQueryStream";
 import { JOB, ENRICH, ENRICH_LABEL, type EnrichState } from "../jobStatus";
 import { apiFetch, errorText } from "../auth/apiFetch";
+import { useCan } from "../auth/authContext";
 
 interface Props { msg: Message; wikiName?: string; maxResults?: number; onChipClick?: (value: string) => void; }
 
@@ -28,6 +29,7 @@ type ChildProgress = { done: number; total: number };
 
 function GapCallout({ suggestions, wikiName, maxResults }: { suggestions: string[]; wikiName?: string; maxResults?: number }) {
     const [copied, setCopied] = useState(false);
+    const mayIngest = useCan("write");
     const [enrichStates, setEnrichStates] = useState<EnrichState[]>(() => suggestions.map(() => ENRICH.IDLE));
     const [jobIds, setJobIds] = useState<(string | null)[]>(() => suggestions.map(() => null));
     const [jobReasons, setJobReasons] = useState<(string | null)[]>(() => suggestions.map(() => null));
@@ -166,7 +168,7 @@ function GapCallout({ suggestions, wikiName, maxResults }: { suggestions: string
         <div className="bubble-gap-callout">
             <p className="gap-title">💡 Knowledge Gap Detected</p>
             <p className="gap-text">
-                Your wiki doesn't have enough on this topic yet. Click to ingest:
+                Your wiki doesn't have enough on this topic yet. {mayIngest ? "Click to ingest:" : "Suggested sources:"}
             </p>
             <ul className="gap-suggestions">
                 {suggestions.map((s, i) => {
@@ -194,18 +196,20 @@ function GapCallout({ suggestions, wikiName, maxResults }: { suggestions: string
                                 <code className="gap-suggestion-cmd" title={s}>
                                     {isUrl ? shortUrl(s) : s}
                                 </code>
-                                <button
-                                    className={`gap-enrich-btn gap-enrich-${state}`}
-                                    onClick={() => handleEnrich(s, i)}
-                                    disabled={state !== ENRICH.IDLE}
-                                    title={state === ENRICH.LOADING ? loadingTip : undefined}
-                                >
-                                    {state === ENRICH.IDLE    ? (isUrl ? ENRICH_LABEL.BTN_IDLE_URL : ENRICH_LABEL.BTN_IDLE_SEARCH) :
-                                     state === ENRICH.LOADING ? loadingLabel :
-                                     state === ENRICH.DONE    ? doneLabel :
-                                     state === ENRICH.SKIPPED ? (isPermBlocked(reason) ? ENRICH_LABEL.BTN_BLOCKED : ENRICH_LABEL.BTN_SKIPPED)
-                                                              : ENRICH_LABEL.BTN_ERROR}
-                                </button>
+                                {mayIngest && (
+                                    <button
+                                        className={`gap-enrich-btn gap-enrich-${state}`}
+                                        onClick={() => handleEnrich(s, i)}
+                                        disabled={state !== ENRICH.IDLE}
+                                        title={state === ENRICH.LOADING ? loadingTip : undefined}
+                                    >
+                                        {state === ENRICH.IDLE    ? (isUrl ? ENRICH_LABEL.BTN_IDLE_URL : ENRICH_LABEL.BTN_IDLE_SEARCH) :
+                                         state === ENRICH.LOADING ? loadingLabel :
+                                         state === ENRICH.DONE    ? doneLabel :
+                                         state === ENRICH.SKIPPED ? (isPermBlocked(reason) ? ENRICH_LABEL.BTN_BLOCKED : ENRICH_LABEL.BTN_SKIPPED)
+                                                                  : ENRICH_LABEL.BTN_ERROR}
+                                    </button>
+                                )}
                             </div>
                             {jobIds[i] && (
                                 <div className="gap-job-id-row">

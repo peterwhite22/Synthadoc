@@ -13,6 +13,7 @@ import { useTheme } from "./useTheme";
 import type { Message } from "./useQueryStream";
 import heroBg from "./assets/hero-bg.png";
 import { apiFetch } from "./auth/apiFetch";
+import { useCan } from "./auth/authContext";
 
 // How many chat responses to keep graph-sourced hint chips before replacing them,
 // unless the user types a question of their own first.
@@ -33,6 +34,7 @@ export default function App() {
     const [pendingPrompt, setPendingPrompt] = useState<string | null>(null);
     const [graphHints, setGraphHints] = useState<string[]>([]);
     const [hintLockLeft, setHintLockLeft] = useState(0);
+    const mayMaintain = useCan("operate");
 
     // Guard: only auto-fill the Ask field once per page load (not on every session reset).
     const initialPromptSetRef = useRef(false);
@@ -44,7 +46,8 @@ export default function App() {
     // the most urgent maintenance action (priority: contradicted > stale > orphan).
     // Mirrors the same priority as _build_pre_prompt in query_agent.py.
     useEffect(() => {
-        if (!session?.session_id || initialPromptSetRef.current) return;
+        // Every one of these prompts is a maintenance step.
+        if (!mayMaintain || !session?.session_id || initialPromptSetRef.current) return;
         initialPromptSetRef.current = true;
         getLifecycleStatus().then((status) => {
             const contradicted = status.contradicted ?? 0;
@@ -77,7 +80,7 @@ export default function App() {
         }).catch(() => {
             // Silently ignore — pre-fill is optional, not critical
         });
-    }, [session?.session_id]);
+    }, [session?.session_id, mayMaintain]);
 
     // Called from ChatWindow after each streamed response.
     // newHints === undefined means "leave the hint chips as they are" (a

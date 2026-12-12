@@ -8,7 +8,7 @@ const reply = (status: number, body: unknown = {}, headers: Record<string, strin
     new Response(JSON.stringify(body), { status, headers });
 
 function stubFetch(...answers: (Response | Error)[]) {
-    const fetch = vi.fn(async (_url: string, _init?: RequestInit) => {
+    const fetch = vi.fn<(url: string, init?: RequestInit) => Promise<Response>>(async () => {
         const next = answers.shift()!;
         if (next instanceof Error) throw next;
         return next;
