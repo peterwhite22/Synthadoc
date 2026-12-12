@@ -54,3 +54,29 @@ describe("ChatWindow", () => {
         expect(onOwnQuestion).toHaveBeenCalledTimes(1);
     });
 });
+
+describe("ChatWindow: pages waiting for review", () => {
+    const show = (waitingForReview: number, onOpenReview = vi.fn()) => {
+        render(<ChatWindow sessionId="s1" mode="POWER_USER" hints={[]} onHints={vi.fn()} wikiName="w"
+                           injectedQuery={null} onInjected={vi.fn()} onQuerySent={vi.fn()} showTip={false}
+                           pendingPrompt={null} onPendingPromptConsumed={vi.fn()}
+                           onConfirmDecision={vi.fn()} onScopedEditConfirmDecision={vi.fn()}
+                           resolvedDark={false} waitingForReview={waitingForReview}
+                           onOpenReview={onOpenReview} />);
+        return onOpenReview;
+    };
+
+    it.each([[1, "1 page waiting for review"], [2, "2 pages waiting for review"]])(
+        "offers %i as a chip that opens the view", (count, label) => {
+            const open = show(count);
+            fireEvent.click(screen.getByRole("button", { name: label }));
+            expect(open).toHaveBeenCalledTimes(1);
+            cleanup();
+        });
+
+    it("shows nothing when none wait", () => {
+        show(0);
+        expect(screen.queryByText(/waiting for review/)).toBeNull();
+        cleanup();
+    });
+});

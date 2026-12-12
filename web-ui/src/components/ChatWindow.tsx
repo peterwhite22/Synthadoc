@@ -41,6 +41,8 @@ interface Props {
         pageBody: string | null;
     }) => void;
     resolvedDark: boolean;
+    waitingForReview?: number;          // staged pages; 0 for those who may not see them
+    onOpenReview?: () => void;
 }
 
 export function ChatWindow({
@@ -50,6 +52,7 @@ export function ChatWindow({
     pendingPrompt, onPendingPromptConsumed, onConfirmDecision,
     onScopedEditConfirmDecision,
     resolvedDark,
+    waitingForReview = 0, onOpenReview,
 }: Props) {
     // Cross-wiki state — must be declared before useQueryStream so setters are available
     const [crossWikiEnabled, setCrossWikiEnabled] = useState(() => {
@@ -270,6 +273,14 @@ export function ChatWindow({
                 </div>
             )}
             <div className="input-dock">
+                {waitingForReview > 0 && (
+                    <div className="hint-chips">
+                        <button className="hint-chip review-chip" onClick={onOpenReview}>
+                            {waitingForReview === 1
+                                ? "1 page waiting for review" : `${waitingForReview} pages waiting for review`}
+                        </button>
+                    </div>
+                )}
                 <HintChips hints={hints} onSelect={(h) => { chipText.current = h; setInput(h); setTimeout(() => inputRef.current?.focus(), 0); }} />
                 <div className="input-options">
                     <label className="bypass-cache-label">

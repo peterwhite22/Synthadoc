@@ -1242,3 +1242,4 @@ text.node-label { fill: var(--graph-label-fill); stroke: var(--graph-label-strok
 }
 .review-actions button.review-primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 .review-empty { color: var(--text-muted); }
+.hint-chip.review-chip { border-color: #f59e0b; color: var(--text-primary); }
