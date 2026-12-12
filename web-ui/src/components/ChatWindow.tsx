@@ -88,7 +88,7 @@ export function ChatWindow({
     const inputRef = useRef<HTMLTextAreaElement>(null);
 
     // Show a brief reminder toast when landing on Chat with cross-wiki already enabled.
-    // ChatWindow unmounts/remounts on every tab switch so this fires on each return to Chat.
+    // Fires when a run starts: ChatWindow stays mounted while other tabs are shown.
     useEffect(() => {
         if (crossWikiEnabled) {
             setCrossWikiToast(true);

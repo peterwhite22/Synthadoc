@@ -65,6 +65,25 @@ describe("ReviewView", () => {
         expect(document.body.textContent).toContain("medium");
     });
 
+    it("moves to the page that was opened, so a long list does not hide it", async () => {
+        const scrolled: Element[] = [];
+        Element.prototype.scrollIntoView = function () { scrolled.push(this); };
+        stub({ "/candidates/edvac": [json(PAGE)] });
+        show();
+        await press(/The EDVAC Report/);
+        const heading = screen.getByRole("heading", { name: "The EDVAC Report" });
+        expect(document.activeElement).toBe(heading);
+        expect(scrolled).toContain(heading.closest("article"));
+    });
+
+    it("shows a refusal beside the buttons that caused it", async () => {
+        stub({ "/candidates/edvac": [json(PAGE)] });
+        show(["read", "write"]);
+        await press(/The EDVAC Report/);
+        await press("Promote");
+        expect(screen.getByRole("alert").closest("article")).not.toBeNull();
+    });
+
     it("marks a page that replaces an existing one", () => {
         stub({});
         show(null, [{ ...ITEM, replaces_existing: true }]);

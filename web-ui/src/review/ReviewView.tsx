@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 // Copyright (C) 2026 Peter White / axoviq.com
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import { useCan } from "../auth/authContext";
 import { markdownComponents } from "../markdownComponents";
@@ -20,6 +20,16 @@ export function ReviewView({ candidates, onChanged }: { candidates: Candidate[];
     const [message, setMessage] = useState<string | null>(null);
     const busy = useRef(false);
     const latest = useRef(0);                       // only the last page asked for is shown
+    const heading = useRef<HTMLHeadingElement>(null);
+
+    // The page opens below the list: bring it into view, and tell a screen reader.
+    useEffect(() => {
+        if (!page) return;
+        heading.current?.focus({ preventScroll: true });
+        heading.current?.closest("article")?.scrollIntoView({ block: "start" });
+    }, [page]);
+
+    const notice = message && <p className="error-banner" role="alert">{message}</p>;
 
     const gone = () => { setPage(null); setMessage(HANDLED); onChanged(); };
 
@@ -58,7 +68,7 @@ export function ReviewView({ candidates, onChanged }: { candidates: Candidate[];
 
     return (
         <div className="review-view">
-            {message && <p className="error-banner" role="alert">{message}</p>}
+            {!page && notice}
             {candidates.length === 0 && !page && <p className="review-empty">No pages are waiting for review.</p>}
             <ul className="review-list">
                 {candidates.map((c) => (
@@ -74,7 +84,7 @@ export function ReviewView({ candidates, onChanged }: { candidates: Candidate[];
             </ul>
             {page && (
                 <article className="review-page">
-                    <h2>{page.title}</h2>
+                    <h2 ref={heading} tabIndex={-1}>{page.title}</h2>
                     <p className="review-meta">Confidence: {page.confidence} · {when(page.created)}</p>
                     {page.sources.length > 0 && (
                         <ul className="review-sources">
@@ -102,6 +112,7 @@ export function ReviewView({ candidates, onChanged }: { candidates: Candidate[];
                             </>
                         )}
                     </div>
+                    {notice}
                     {/* Unreviewed text from outside: the app's safe renderer, no raw HTML. */}
                     <div className="bubble-md">
                         <ReactMarkdown remarkPlugins={markdownPlugins} components={markdownComponents}>

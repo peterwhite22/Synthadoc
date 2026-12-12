@@ -224,7 +224,9 @@ export default function App() {
                     )}
                     <ThemeToggle mode={themeMode} onCycle={cycleTheme} />
                 </div>
-                {activeTab === "chat" && (
+                {/* Hidden, not removed, on the other tabs: the conversation on screen, a half-typed
+                    question and a streaming answer must survive a look at Review or Graph. */}
+                <div style={{ display: activeTab === "chat" ? "contents" : "none" }}>
                     <ChatWindow
                         key={resetKey}
                         sessionId={session?.session_id ?? null}
@@ -248,7 +250,7 @@ export default function App() {
                         waitingForReview={candidates.length}
                         onOpenReview={() => { refreshCandidates(); setActiveTab("review"); }}
                     />
-                )}
+                </div>
                 {activeTab === "review" && mayReview && (
                     <ReviewView candidates={candidates} onChanged={refreshCandidates} />
                 )}

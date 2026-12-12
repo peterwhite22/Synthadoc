@@ -94,3 +94,31 @@ describe("the Review tab in the app", () => {
         expect(asked()).toBe(0);
     });
 });
+
+describe("a console left unattended", () => {
+    // Every read renews the sign-in session, so polling for ever would stop it timing out.
+    it("stops polling after 5 minutes without input, and reads again when used", async () => {
+        vi.useFakeTimers();
+        renderHook(() => useCandidates(true));
+        await tick(0);
+        await tick(5 * 60_000);
+        const before = asked();
+        await tick(60 * 60_000);
+        expect(asked()).toBe(before);
+        await act(async () => { fireEvent.keyDown(window, { key: "a" }); });
+        expect(asked()).toBe(before + 1);
+        await tick(20_000);
+        expect(asked()).toBe(before + 2);
+    });
+});
+
+describe("going to Review and back", () => {
+    it("keeps the chat as it was", async () => {
+        app(["read", "write"]);
+        const tab = await screen.findByRole("button", { name: "Review (1)" });
+        fireEvent.change(screen.getByPlaceholderText("Ask your wiki..."), { target: { value: "half typed" } });
+        await act(async () => { fireEvent.click(tab); });
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Chat" })); });
+        expect((screen.getByPlaceholderText("Ask your wiki...") as HTMLTextAreaElement).value).toBe("half typed");
+    });
+});
