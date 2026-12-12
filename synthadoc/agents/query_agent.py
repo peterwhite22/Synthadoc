@@ -946,9 +946,10 @@ class QueryAgent(BaseAgent):
         if "read" not in self._scopes or "operate" in self._scopes:
             return ""
         if "write" in self._scopes:
-            return ("\n\nThe person asking may add sources (ingest) but may not run maintenance. "
-                    "Do not tell them to re-ingest, lint, scaffold or promote pages; say that "
-                    "someone with the operator role has to do it.")
+            return ("\n\nThe person asking may add sources, including processing one again with "
+                    "`ingest <source> --force`, but may not run maintenance. Do not tell them to "
+                    "re-ingest a page by name or re-ingest stale pages, or to lint, scaffold or "
+                    "promote; say that someone with the operator role has to do those.")
         return ("\n\nThe person asking has a read-only role. Do not tell them to run commands or "
                 "type requests that change the wiki (ingest, re-ingest, lint, scaffold, promote); "
                 "explain if asked, and say that someone with a contributor or operator role has "

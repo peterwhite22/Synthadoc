@@ -90,3 +90,12 @@ def test_the_answering_model_is_told_what_the_asker_may_do(scopes, said, not_sai
         assert said in system
     if not_said:
         assert not_said not in system
+
+
+def test_a_contributor_is_not_sent_to_an_operator_to_ingest_again():
+    """``ingest <source> --force`` is an ingest, so a contributor may run it."""
+    agent = QueryAgent(provider=AsyncMock(), store=MagicMock(), search=MagicMock(),
+                       scopes=frozenset({"read", "write"}))
+    note = agent._build_synthesis_system("How do I re-ingest?")
+    assert "ingest <source> --force" in note
+    assert "re-ingest, lint" not in note          # the old, blanket wording
