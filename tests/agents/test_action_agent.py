@@ -3825,3 +3825,49 @@ def test_scope_refusal_speaks_of_the_role_not_a_key():
         "**Not permitted.** Your role cannot run this action; it needs the operate scope. "
         "Ask someone whose role includes it."
     )
+
+
+# ── staged pages: chat points to the Review tab and never acts ────────────────
+
+@pytest.mark.parametrize("question", [
+    "promote generations-of-computing", "Please discard all candidates",
+    "can you promote candidate edvac", "Discard the candidate pages.",
+])
+def test_a_candidate_command_is_recognised(tmp_path, question):
+    agent, _ = _make_agent(tmp_path, "{}")
+    assert agent.detect(question) is True
+
+
+@pytest.mark.parametrize("question", [
+    "How do I promote a candidate?", "promote the use of open source",
+    "Why did they discard punched cards?",
+    "discard candidates that are older than a week and then lint",
+])
+def test_an_ordinary_sentence_is_not_a_candidate_command(question):
+    from synthadoc.agents.action_agent import is_candidate_command
+    assert is_candidate_command(question) is False
+
+
+_REVIEW_TAB = ("Chat does not promote or discard pages. Open the **Review** tab, read the page, "
+               "and use the button there.")
+_ASK_SOMEONE = "Only an operator or admin can promote or discard. Ask one of them."
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("scopes,reply", [
+    ({"read", "write", "operate"}, _REVIEW_TAB),
+    ({"read", "write"}, _ASK_SOMEONE),
+    ({"read"}, _ASK_SOMEONE),
+])
+async def test_a_candidate_command_is_answered_without_a_model(tmp_path, scopes, reply):
+    agent, provider = _make_agent(tmp_path, "{}")
+    agent._scopes = frozenset(scopes)
+
+    result = await agent.run("promote generations-of-computing")
+    assert result.message == reply
+
+    events = [e async for e in agent.run_gen("promote generations-of-computing")]
+    assert "".join(e["data"]["text"] for e in events if e["event"] == "token") == reply
+    done = [e for e in events if e["event"] == "done"]
+    assert done and done[0]["data"]["cacheable"] is False
+    assert provider.complete.await_count == 0

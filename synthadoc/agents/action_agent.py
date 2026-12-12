@@ -341,6 +341,23 @@ def _refusal(needed: str | None) -> str:
             "Ask someone whose role includes it.")
 
 
+# An order to decide on a staged page: the verb, then what to decide on, and nothing else.
+_CANDIDATE_CMD_RE = re.compile(
+    r"^\s*(?:please\s+|(?:can|could|would)\s+you\s+(?:please\s+)?)?(?:promote|discard)\s+"
+    r"(?:(?:all\s+)?(?:the\s+)?candidates?(?:\s+pages?)?"
+    r"|candidate\s+[\w-]+"
+    r"|\w+(?:-\w+)+)"
+    r"\s*[.!?]?\s*$",
+    re.IGNORECASE,
+)
+
+
+def is_candidate_command(question: str) -> bool:
+    """True for "promote <page>" and the like. Chat never carries these out: promoting is
+    approving text, so it is done where the text can be read."""
+    return _CANDIDATE_CMD_RE.match(question) is not None
+
+
 class ActionAgent(BaseAgent):
     """Detects action-intent queries and dispatches them to the Synthadoc orchestrator."""
 
@@ -367,6 +384,12 @@ class ActionAgent(BaseAgent):
             return text
         return hide_server_paths(text, self._wiki_root)
 
+    def _candidate_reply(self) -> str:
+        if "operate" in self._scopes:
+            return ("Chat does not promote or discard pages. Open the **Review** tab, "
+                    "read the page, and use the button there.")
+        return "Only an operator or admin can promote or discard. Ask one of them."
+
     # ── public ────────────────────────────────────────────────────────────────
 
     def detect(self, question: str, history: list[dict] | None = None) -> bool:
@@ -376,7 +399,7 @@ class ActionAgent(BaseAgent):
         CLARIFY_STORE_PREFIX), so chip replies route back to the action agent
         even after one or more answers have been appended to the history.
         """
-        if _ACTION_RE.search(question):
+        if _ACTION_RE.search(question) or is_candidate_command(question):
             return True
         if history and _REPEAT_RE.search(question):
             # "run it again" / "repeat" / "again" — route to action agent so the
@@ -442,6 +465,9 @@ class ActionAgent(BaseAgent):
 
     async def _run(self, question: str, history: list[dict] | None = None) -> Optional[ActionResult]:
         """Extract action + params from question and execute. Returns None if not an action."""
+        if is_candidate_command(question):
+            return ActionResult(action_type="candidate_review", success=True,
+                                message=self._candidate_reply())
         resolved = await self._extract_action(question, history)
         if resolved is None:
             return None
@@ -503,6 +529,12 @@ class ActionAgent(BaseAgent):
         """
         # Emit immediately so the UI shows activity while _extract() waits for the LLM.
         yield {"event": "tool_progress", "data": {"tool": "_init", "message": "Analyzing your request..."}}
+
+        if is_candidate_command(question):
+            yield {"event": "token", "data": {"text": self._candidate_reply()}}
+            yield {"event": "citations", "data": {"citations": []}}
+            yield {"event": "done", "data": {"citations": [], "gap": False, "cacheable": False}}
+            return
 
         # Fast-path routing: affirmative-rerun, MATCH_RE, and slug-reingest.
         _fast = self._match_fast_path(question, history)
