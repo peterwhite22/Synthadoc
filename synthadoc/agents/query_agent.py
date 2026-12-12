@@ -937,8 +937,22 @@ class QueryAgent(BaseAgent):
             return ""
 
     def _build_synthesis_system(self, question: str) -> str:
-        """Return the language-enforcement system prompt for synthesis."""
-        return build_synthesis_system(question)
+        """Return the system prompt for synthesis: language, then what the asker may do."""
+        return build_synthesis_system(question) + self._role_note()
+
+    def _role_note(self) -> str:
+        """How-to text must not send someone to an action they will be refused. Empty when
+        the caller may do everything, or is unknown."""
+        if "read" not in self._scopes or "operate" in self._scopes:
+            return ""
+        if "write" in self._scopes:
+            return ("\n\nThe person asking may add sources (ingest) but may not run maintenance. "
+                    "Do not tell them to re-ingest, lint, scaffold or promote pages; say that "
+                    "someone with the operator role has to do it.")
+        return ("\n\nThe person asking has a read-only role. Do not tell them to run commands or "
+                "type requests that change the wiki (ingest, re-ingest, lint, scaffold, promote); "
+                "explain if asked, and say that someone with a contributor or operator role has "
+                "to do it.")
 
     def _build_synthesis_prompt(
         self,
