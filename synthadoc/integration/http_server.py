@@ -2707,6 +2707,15 @@ def create_app(wiki_root: Path, max_body_bytes: int = _MAX_BODY_BYTES, enable_mc
         if req and req.version and req.version != _cand_version(path):
             raise HTTPException(409, "This page changed since you opened it.")
 
+    async def _record_decision(request: Request, event: str, metadata: dict) -> None:
+        """Who promoted or discarded a staged page. A failed row does not fail the action,
+        which has already happened."""
+        principal = principal_of(request.scope)
+        try:
+            await _audit_event(event, metadata, principal.subject if principal else None)
+        except Exception:
+            logger.warning("audit: could not record %s", event, exc_info=True)
+
     @app.get("/candidates")
     async def candidates_list():
         cd = _cand_dir()
@@ -2735,7 +2744,7 @@ def create_app(wiki_root: Path, max_body_bytes: int = _MAX_BODY_BYTES, enable_mc
             logger.info("candidates: %s — %d candidates remain, overview.md refresh deferred", action, len(remaining))
 
     @app.post("/candidates/promote-all")
-    async def candidates_promote_all(background_tasks: BackgroundTasks):
+    async def candidates_promote_all(request: Request, background_tasks: BackgroundTasks):
         from synthadoc.cli.candidates import _read_frontmatter as _cand_read_fm
         from synthadoc.cli.candidates import _add_to_index as _cand_add_to_index
         from synthadoc.cli.candidates import _page_title as _cand_page_title
@@ -2750,6 +2759,8 @@ def create_app(wiki_root: Path, max_body_bytes: int = _MAX_BODY_BYTES, enable_mc
             title = _cand_page_title(src)
             shutil.move(str(src), str(dest))
             promoted.append((src.stem, title))
+            await _record_decision(request, "candidate_promoted",
+                                   {"slug": src.stem, "updated": not is_new})
             if is_new:
                 new_pages.append((src.stem, title))
         if new_pages:
@@ -2762,20 +2773,21 @@ def create_app(wiki_root: Path, max_body_bytes: int = _MAX_BODY_BYTES, enable_mc
         return {"promoted": [s for s, _ in promoted], "count": len(promoted)}
 
     @app.post("/candidates/discard-all")
-    async def candidates_discard_all(background_tasks: BackgroundTasks):
+    async def candidates_discard_all(request: Request, background_tasks: BackgroundTasks):
         cd = _cand_dir()
         pages = sorted(cd.glob("*.md")) if cd.exists() else []
         discarded = []
         for src in pages:
             src.unlink(missing_ok=True)
             discarded.append(src.stem)
+            await _record_decision(request, "candidate_discarded", {"slug": src.stem})
         if discarded:
             background_tasks.add_task(app.state.orch.refresh_overview)
             logger.info("candidates: discarded %d page(s) — overview.md refresh queued", len(discarded))
         return {"discarded": discarded, "count": len(discarded)}
 
     @app.post("/candidates/{slug}/promote")
-    async def candidates_promote_one(slug: str, background_tasks: BackgroundTasks,
+    async def candidates_promote_one(slug: str, request: Request, background_tasks: BackgroundTasks,
                                      req: Optional[CandidateDecisionRequest] = None):
         from synthadoc.cli.candidates import _add_to_index as _cand_add_to_index
         from synthadoc.cli.candidates import _page_title as _cand_page_title
@@ -2791,6 +2803,7 @@ def create_app(wiki_root: Path, max_body_bytes: int = _MAX_BODY_BYTES, enable_mc
         shutil.move(str(src), str(dest))
         if is_new:
             _cand_add_to_index(wd, [(slug, title)])
+        await _record_decision(request, "candidate_promoted", {"slug": slug, "updated": not is_new})
         _queue_overview_if_empty(background_tasks, cd, f"promoted slug={slug} to wiki")
         orch = app.state.orch
         await orch.wiki_changed()
@@ -2798,7 +2811,7 @@ def create_app(wiki_root: Path, max_body_bytes: int = _MAX_BODY_BYTES, enable_mc
         return {"slug": slug, "promoted": True, "updated": not is_new}
 
     @app.post("/candidates/{slug}/discard")
-    async def candidates_discard_one(slug: str, background_tasks: BackgroundTasks,
+    async def candidates_discard_one(slug: str, request: Request, background_tasks: BackgroundTasks,
                                      req: Optional[CandidateDecisionRequest] = None):
         cd = _cand_dir()
         src = _page_file(cd, slug)
@@ -2806,6 +2819,7 @@ def create_app(wiki_root: Path, max_body_bytes: int = _MAX_BODY_BYTES, enable_mc
             raise HTTPException(404, f"Candidate '{slug}' not found.")
         _refuse_if_changed(src, req)
         src.unlink()
+        await _record_decision(request, "candidate_discarded", {"slug": slug})
         _queue_overview_if_empty(background_tasks, cd, f"discarded slug={slug}")
         return {"slug": slug, "discarded": True}
 

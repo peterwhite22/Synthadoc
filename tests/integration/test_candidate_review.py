@@ -154,3 +154,36 @@ def test_a_viewer_gets_nothing(roles):
     _stage(wiki)
     for route in ("/candidates", "/candidates/generations"):
         assert client.get(route, headers=made["viewer"]).status_code == 403, route
+
+
+def _events(client):
+    rows = client.get("/audit/events?limit=50").json()["records"]
+    return [(r["event"], r["actor"]) for r in rows if r["event"].startswith("candidate_")]
+
+
+def test_promote_and_discard_name_the_actor(client, tmp_wiki):
+    _stage(tmp_wiki, "keep")
+    _stage(tmp_wiki, "drop")
+    client.post("/candidates/keep/promote")
+    client.post("/candidates/drop/discard")
+    assert sorted(_events(client)) == [("candidate_discarded", "local:local"),
+                                       ("candidate_promoted", "local:local")]
+
+
+def test_bulk_routes_record_each_page(client, tmp_wiki):
+    _stage(tmp_wiki, "a-page")
+    _stage(tmp_wiki, "b-page")
+    client.post("/candidates/promote-all")
+    _stage(tmp_wiki, "c-page")
+    client.post("/candidates/discard-all")
+    assert sorted(e for e, _ in _events(client)) == [
+        "candidate_discarded", "candidate_promoted", "candidate_promoted"]
+
+
+def test_an_audit_failure_does_not_undo_or_fail_the_action(client, tmp_wiki, monkeypatch):
+    async def broken(*_args, **_kwargs):
+        raise OSError("disk full")
+    monkeypatch.setattr("synthadoc.storage.log.AuditDB.write_event", broken)
+    _stage(tmp_wiki, "keep")
+    assert client.post("/candidates/keep/promote").status_code == 200
+    assert (tmp_wiki / "wiki" / "keep.md").exists()
