@@ -1,0 +1,169 @@
+// @vitest-environment happy-dom
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Peter White / axoviq.com
+import { describe, it, expect, vi, afterEach } from "vitest";
+import { render, screen, cleanup, fireEvent, act } from "@testing-library/react";
+import { AuthContext, type Auth } from "../auth/authContext";
+import { ReviewView } from "./ReviewView";
+import type { Candidate, CandidatePage } from "./reviewApi";
+
+const ITEM: Candidate = { slug: "edvac", title: "The EDVAC Report", confidence: "medium",
+                          created: "2026-12-12T18:50:33", replaces_existing: false };
+const PAGE: CandidatePage = { ...ITEM, body: "# Heading\n\nVacuum tubes.", version: "v1",
+                              sources: ["https://example.com/video", "raw_sources/notes.txt"] };
+const ASK = "Only an operator or admin can promote or discard. Ask one of them.";
+
+type Call = { url: string; method: string; body?: string };
+let calls: Call[] = [];
+const onChanged = vi.fn();
+
+function stub(routes: Record<string, (() => Response)[]>) {
+    calls = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+        calls.push({ url, method: init?.method ?? "GET", body: init?.body as string | undefined });
+        const next = routes[url]?.shift();
+        if (!next) throw new Error(`unexpected ${url}`);
+        return next();
+    }));
+}
+const json = (body: unknown, status = 200) => () => new Response(JSON.stringify(body), { status });
+
+function show(scopes: string[] | null = null, candidates = [ITEM]) {
+    const auth: Auth = {
+        me: scopes && { name: "ann", role: "r", scopes, mustChangePassword: false },
+        signOut: async () => {}, openPasswordForm: () => {},
+    };
+    return render(
+        <AuthContext.Provider value={auth}>
+            <ReviewView candidates={candidates} onChanged={onChanged} />
+        </AuthContext.Provider>);
+}
+const press = async (name: string | RegExp) => {
+    await act(async () => { fireEvent.click(screen.getByRole("button", { name })); });
+};
+const posts = () => calls.filter((c) => c.method === "POST");
+
+afterEach(() => { cleanup(); vi.unstubAllGlobals(); onChanged.mockReset(); });
+
+describe("ReviewView", () => {
+    it("says when nothing is waiting", () => {
+        stub({});
+        show(null, []);
+        expect(screen.getByText("No pages are waiting for review.")).toBeDefined();
+    });
+
+    it("lists pages and opens one with its details, links and text", async () => {
+        stub({ "/candidates/edvac": [json(PAGE)] });
+        show();
+        expect(screen.queryByText("Replaces an existing page")).toBeNull();
+        await press(/The EDVAC Report/);
+        expect(screen.getByRole("heading", { name: "Heading" })).toBeDefined();
+        expect(screen.getByText("Vacuum tubes.")).toBeDefined();
+        const link = screen.getByRole("link", { name: "https://example.com/video" });
+        expect(link.getAttribute("rel")).toBe("noopener noreferrer");
+        expect(screen.getByText("raw_sources/notes.txt").closest("a")).toBeNull();
+        expect(document.body.textContent).toContain("medium");
+    });
+
+    it("marks a page that replaces an existing one", () => {
+        stub({});
+        show(null, [{ ...ITEM, replaces_existing: true }]);
+        expect(screen.getByText("Replaces an existing page")).toBeDefined();
+    });
+
+    it("promotes a new page at once, sending the version that was read", async () => {
+        stub({ "/candidates/edvac": [json(PAGE)], "/candidates/edvac/promote": [json({})] });
+        show();
+        await press(/The EDVAC Report/);
+        await press("Promote");
+        expect(posts()).toEqual([{ url: "/candidates/edvac/promote", method: "POST",
+                                   body: JSON.stringify({ version: "v1" }) }]);
+        expect(onChanged).toHaveBeenCalledTimes(1);
+        expect(screen.queryByText("Vacuum tubes.")).toBeNull();
+    });
+
+    it.each([["Discard", false, "discard"], ["Promote", true, "promote"]])(
+        "asks before %s when that loses text", async (label, replaces, action) => {
+            stub({ "/candidates/edvac": [json({ ...PAGE, replaces_existing: replaces })],
+                   [`/candidates/edvac/${action}`]: [json({})] });
+            show();
+            await press(/The EDVAC Report/);
+            await press(label);
+            expect(posts()).toEqual([]);
+            await press("Cancel");
+            expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+            await press(label);
+            await press("Confirm");
+            expect(posts().length).toBe(1);
+        });
+
+    it("tells a contributor to ask, and sends nothing", async () => {
+        stub({ "/candidates/edvac": [json(PAGE)] });
+        show(["read", "write"]);
+        await press(/The EDVAC Report/);
+        await press("Promote");
+        expect(screen.getByRole("alert").textContent).toBe(ASK);
+        await press("Discard");
+        expect(screen.queryByRole("button", { name: "Confirm" })).toBeNull();
+        expect(posts()).toEqual([]);
+    });
+
+    it("says a page was already handled when it is gone", async () => {
+        stub({ "/candidates/edvac": [json(PAGE)],
+               "/candidates/edvac/promote": [json({ detail: "not found" }, 404)] });
+        show();
+        await press(/The EDVAC Report/);
+        await press("Promote");
+        expect(screen.getByRole("alert").textContent).toBe("This page was already handled.");
+        expect(onChanged).toHaveBeenCalledTimes(1);
+        expect(screen.queryByText("Vacuum tubes.")).toBeNull();
+    });
+
+    it("says so when the page is gone before it opens", async () => {
+        stub({ "/candidates/edvac": [json({ detail: "not found" }, 404)] });
+        show();
+        await press(/The EDVAC Report/);
+        expect(screen.getByRole("alert").textContent).toBe("This page was already handled.");
+        expect(onChanged).toHaveBeenCalledTimes(1);
+    });
+
+    it("shows the new text when the page changed since it was read", async () => {
+        stub({ "/candidates/edvac": [json(PAGE), json({ ...PAGE, body: "Newer text.", version: "v2" })],
+               "/candidates/edvac/promote": [json({ detail: "This page changed since you opened it." }, 409)] });
+        show();
+        await press(/The EDVAC Report/);
+        await press("Promote");
+        expect(screen.getByRole("alert").textContent).toBe("This page changed since you opened it.");
+        expect(screen.getByText("Newer text.")).toBeDefined();
+    });
+
+    it("reports another failure and keeps the page open", async () => {
+        stub({ "/candidates/edvac": [json(PAGE)], "/candidates/edvac/promote": [json({}, 500)] });
+        show();
+        await press(/The EDVAC Report/);
+        await press("Promote");
+        expect(screen.getByRole("alert").textContent).toBe("HTTP 500");
+        expect(screen.getByText("Vacuum tubes.")).toBeDefined();
+    });
+
+    it("renders hostile markdown inert", async () => {
+        const body = '<script>alert(1)</script>\n\n<img src=x onerror=alert(1)>\n\n'
+            + "[click](javascript:alert(1))\n\n![pixel](https://tracker.example/p.png)";
+        stub({ "/candidates/edvac": [json({ ...PAGE, body })] });
+        show();
+        await press(/The EDVAC Report/);
+        expect(document.querySelector("script")).toBeNull();
+        expect(document.querySelector("img")).toBeNull();
+        expect([...document.querySelectorAll("a")].map((a) => a.getAttribute("href") ?? "")
+            .filter((h) => h.startsWith("javascript:"))).toEqual([]);
+    });
+
+    it("sends one request for a double click on Promote", async () => {
+        stub({ "/candidates/edvac": [json(PAGE)], "/candidates/edvac/promote": [json({})] });
+        show();
+        await press(/The EDVAC Report/);
+        const button = screen.getByRole("button", { name: "Promote" });
+        await act(async () => { fireEvent.click(button); fireEvent.click(button); });
+        expect(posts().length).toBe(1);
+    });
+});

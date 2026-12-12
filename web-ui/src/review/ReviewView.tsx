@@ -1,0 +1,115 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+// Copyright (C) 2026 Peter White / axoviq.com
+import { useRef, useState } from "react";
+import ReactMarkdown from "react-markdown";
+import { useCan } from "../auth/authContext";
+import { markdownComponents } from "../markdownComponents";
+import { markdownPlugins } from "../markdownPlugins";
+import { decideCandidate, readCandidate, type Candidate, type CandidatePage, type Decision } from "./reviewApi";
+
+const ASK_SOMEONE = "Only an operator or admin can promote or discard. Ask one of them.";
+const HANDLED = "This page was already handled.";
+const isWebAddress = (text: string) => /^https?:\/\//i.test(text);
+const when = (created: string) => created.slice(0, 10);
+
+/** Staged pages: read one, then promote or discard it. */
+export function ReviewView({ candidates, onChanged }: { candidates: Candidate[]; onChanged(): void }) {
+    const mayDecide = useCan("operate");
+    const [page, setPage] = useState<CandidatePage | null>(null);
+    const [confirming, setConfirming] = useState<Decision | null>(null);
+    const [message, setMessage] = useState<string | null>(null);
+    const busy = useRef(false);
+    const latest = useRef(0);                       // only the last page asked for is shown
+
+    const gone = () => { setPage(null); setMessage(HANDLED); onChanged(); };
+
+    const load = async (slug: string) => {
+        const turn = ++latest.current;
+        setConfirming(null);
+        try {
+            const found = await readCandidate(slug);
+            if (turn !== latest.current) return;
+            if (found) setPage(found); else gone();
+        } catch (error) {
+            if (turn === latest.current) setMessage(error instanceof Error ? error.message : String(error));
+        }
+    };
+
+    const decide = async (action: Decision) => {
+        if (!page || busy.current) return;
+        busy.current = true;
+        setConfirming(null);
+        setMessage(null);
+        const result = await decideCandidate(page.slug, action, page.version);
+        busy.current = false;
+        if (result.ok) { setPage(null); onChanged(); return; }
+        if (result.gone) { gone(); return; }
+        setMessage(result.message);
+        if (result.changed) await load(page.slug);
+    };
+
+    const choose = (action: Decision) => {
+        setMessage(null);
+        if (!mayDecide) { setMessage(ASK_SOMEONE); return; }
+        // These two lose text: a discarded page is deleted, a replaced one is overwritten.
+        if (action === "discard" || page?.replaces_existing) setConfirming(action);
+        else void decide(action);
+    };
+
+    return (
+        <div className="review-view">
+            {message && <p className="error-banner" role="alert">{message}</p>}
+            {candidates.length === 0 && !page && <p className="review-empty">No pages are waiting for review.</p>}
+            <ul className="review-list">
+                {candidates.map((c) => (
+                    <li key={c.slug}>
+                        <button className={`review-item${page?.slug === c.slug ? " active" : ""}`}
+                                onClick={() => { setMessage(null); void load(c.slug); }}>
+                            <span className="review-title">{c.title}</span>
+                            <span className="review-meta">{c.slug} · {c.confidence} · {when(c.created)}</span>
+                            {c.replaces_existing && <span className="review-replaces">Replaces an existing page</span>}
+                        </button>
+                    </li>
+                ))}
+            </ul>
+            {page && (
+                <article className="review-page">
+                    <h2>{page.title}</h2>
+                    <p className="review-meta">Confidence: {page.confidence} · {when(page.created)}</p>
+                    {page.sources.length > 0 && (
+                        <ul className="review-sources">
+                            {page.sources.map((source) => (
+                                <li key={source}>
+                                    {isWebAddress(source)
+                                        ? <a href={source} target="_blank" rel="noopener noreferrer">{source}</a>
+                                        : source}
+                                </li>
+                            ))}
+                        </ul>
+                    )}
+                    <div className="review-actions">
+                        {confirming ? (
+                            <>
+                                <span>{confirming === "discard"
+                                    ? "Delete this page for good?" : "Overwrite the existing page?"}</span>
+                                <button className="review-primary" onClick={() => void decide(confirming)}>Confirm</button>
+                                <button onClick={() => setConfirming(null)}>Cancel</button>
+                            </>
+                        ) : (
+                            <>
+                                <button className="review-primary" onClick={() => choose("promote")}>Promote</button>
+                                <button onClick={() => choose("discard")}>Discard</button>
+                            </>
+                        )}
+                    </div>
+                    {/* Unreviewed text from outside: the app's safe renderer, no raw HTML. */}
+                    <div className="bubble-md">
+                        <ReactMarkdown remarkPlugins={markdownPlugins} components={markdownComponents}>
+                            {page.body}
+                        </ReactMarkdown>
+                    </div>
+                </article>
+            )}
+        </div>
+    );
+}
