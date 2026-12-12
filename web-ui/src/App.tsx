@@ -12,6 +12,7 @@ import { ThemeToggle } from "./components/ThemeToggle";
 import { useTheme } from "./useTheme";
 import type { Message } from "./useQueryStream";
 import heroBg from "./assets/hero-bg.png";
+import { apiFetch } from "./auth/apiFetch";
 
 // How many chat responses to keep graph-sourced hint chips before replacing them,
 // unless the user types a question of their own first.
@@ -141,7 +142,7 @@ export default function App() {
 
     const handleConfirmDecision = useCallback(async (sessionId: string, runId: string, confirmed: boolean) => {
         try {
-            await fetch(`/action/confirm`, {
+            await apiFetch(`/action/confirm`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ session_id: sessionId, run_id: runId, confirmed }),
@@ -160,7 +161,7 @@ export default function App() {
         pageBody: string | null;
     }) => {
         try {
-            await fetch(`/action/confirm-scoped`, {
+            await apiFetch(`/action/confirm-scoped`, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({

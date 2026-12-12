@@ -7,6 +7,7 @@ import { markdownPlugins } from "../markdownPlugins";
 import { markdownComponents } from "../markdownComponents";
 import type { Message } from "../useQueryStream";
 import { JOB, ENRICH, ENRICH_LABEL, type EnrichState } from "../jobStatus";
+import { apiFetch, errorText } from "../auth/apiFetch";
 
 interface Props { msg: Message; wikiName?: string; maxResults?: number; onChipClick?: (value: string) => void; }
 
@@ -63,7 +64,7 @@ function GapCallout({ suggestions, wikiName, maxResults }: { suggestions: string
         setChildProgress(prev => { const next = [...prev]; next[idx] = { done: 0, total: childIds.length }; return next; });
         const id = setInterval(async () => {
             try {
-                const r = await fetch("/jobs", { cache: "no-store" });
+                const r = await apiFetch("/jobs", { cache: "no-store" });
                 if (!r.ok) return;
                 const allJobs: Array<{ id: string; status: string; error?: string | null; result?: Record<string, string[]> }> = await r.json();
                 const children = allJobs.filter(j => childSet.has(j.id));
@@ -100,7 +101,7 @@ function GapCallout({ suggestions, wikiName, maxResults }: { suggestions: string
     const startPolling = (jobId: string, idx: number) => {
         const id = setInterval(async () => {
             try {
-                const r = await fetch(`/jobs/${jobId}`, { cache: "no-store" });
+                const r = await apiFetch(`/jobs/${jobId}`, { cache: "no-store" });
                 if (!r.ok) return;
                 const job = await r.json();
                 if (job.status === JOB.COMPLETED) {
@@ -144,13 +145,13 @@ function GapCallout({ suggestions, wikiName, maxResults }: { suggestions: string
         try {
             const body: Record<string, unknown> = { source, force };
             if (!_IS_URL.test(s) && maxResults !== undefined) body.max_results = maxResults;
-            const resp = await fetch("/jobs/ingest", {
+            const resp = await apiFetch("/jobs/ingest", {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify(body),
             });
             if (!resp.ok) {
-                setTerminal(idx, ENRICH.ERROR, `HTTP ${resp.status}`);
+                setTerminal(idx, ENRICH.ERROR, errorText(resp));
                 return;
             }
             const { job_id } = await resp.json();
