@@ -27,9 +27,10 @@ const csrfOf = (call: Call) => new Headers(call.init?.headers).get("X-CSRF-Token
 
 const onSignedOut = vi.fn();
 const onUserChanged = vi.fn();
+const onRefusedWithoutSession = vi.fn();
 
 beforeEach(() => {
-    setAuthHandlers({ onSignedOut, onUserChanged });
+    setAuthHandlers({ onSignedOut, onUserChanged, onRefusedWithoutSession });
     setAuthSession({ name: "alice", csrf: "t1" });
 });
 afterEach(() => { vi.unstubAllGlobals(); vi.clearAllMocks(); setAuthSession(null); });
@@ -50,6 +51,7 @@ describe("apiFetch", () => {
         await apiFetch("/sessions", { method: "POST" });
         expect(csrfOf(calls[0])).toBeNull();
         expect(onSignedOut).not.toHaveBeenCalled();
+        expect(onRefusedWithoutSession).toHaveBeenCalledTimes(1);
     });
 
     it("reports a 401", async () => {

@@ -41,6 +41,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
     const [notice, setNotice] = useState<string | null>(null);
     const latest = useRef(0);                         // only the newest look at /auth/me counts
     const channel = useRef<BroadcastChannel | null>(null);
+    const enforcementOff = useRef(false);
+    const leaving = useRef(false);
     const announce = () => channel.current?.postMessage("changed");
 
     const apply = useCallback((result: MeResult) => {
@@ -51,12 +53,14 @@ export function AuthGate({ children }: { children: ReactNode }) {
             setBlocked(result);
             return;
         }
+        enforcementOff.current = result.kind === "off";
         if (result.kind === "user") {
             setAuthSession({ name: result.me.name, csrf: result.csrf });
             setView({ kind: "user", me: result.me });
         } else {
             setAuthSession(null);
             setChanging(false);
+            setNotice(null);
             setView({ kind: result.kind });
         }
         setBlocked(null);
@@ -80,7 +84,11 @@ export function AuthGate({ children }: { children: ReactNode }) {
     }, [apply]);
 
     useEffect(() => {
-        setAuthHandlers({ onSignedOut: signedOut, onUserChanged: () => { recheck(); } });
+        setAuthHandlers({
+            onSignedOut: signedOut,
+            onUserChanged: () => { recheck(); },
+            onRefusedWithoutSession: () => { if (enforcementOff.current) recheck(); },
+        });
         const tabs = new BroadcastChannel("synthadoc-auth");
         tabs.onmessage = () => { recheck(); };
         channel.current = tabs;
@@ -90,16 +98,21 @@ export function AuthGate({ children }: { children: ReactNode }) {
 
     const signIn = async (username: string, password: string): Promise<AuthOutcome> => {
         const result = await login(username, password);
-        if (result.ok) { announce(); await check(); }
+        if (result.ok) { setNotice(null); announce(); await check(); }
         return result;
     };
 
     const signOut = async () => {
+        if (leaving.current) return;                  // a double click is one sign-out
+        leaving.current = true;
         setNotice(null);
+        const turn = latest.current;
         const result = await logout();
-        if (!result.ok) { setNotice(`Sign out failed: ${result.message}`); return; }
-        announce();
-        signedOut();
+        leaving.current = false;
+        if (result.ok) { announce(); signedOut(); }
+        // Anything that moved on meanwhile (a 401: the session had already ended) has its
+        // own screen, and nothing is left to report.
+        else if (turn === latest.current) setNotice(`Sign out failed: ${result.message}`);
     };
 
     const submitPassword = async (current: string, next: string): Promise<AuthOutcome> => {
@@ -136,7 +149,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
                         : <TroubleNotice trouble={blocked} onRetry={recheck} />}
                 </div>
             )}
-            {notice && <p className="error-banner error-banner-top" role="alert">{notice}</p>}
+            {notice && <div className="auth-notice"><p className="error-banner" role="alert">{notice}</p></div>}
         </AuthContext.Provider>
     );
 }

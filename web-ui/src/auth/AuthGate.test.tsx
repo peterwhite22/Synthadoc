@@ -180,8 +180,52 @@ describe("passwords and signing out", () => {
         show();
         fireEvent.click(await screen.findByRole("button", { name: "leave" }));
         expect(await screen.findByRole("button", { name: "Sign in" })).toBeDefined();
-        expect(unmounts).toBe(1);
+        await waitFor(() => expect(unmounts).toBe(1));
         expect(FakeChannel.posted).toEqual(["changed"]);
+    });
+
+    it("shows no failure for a double click on Sign out, and sends it once", async () => {
+        stubFetch({ "/auth/me": [me(), me()], "/auth/logout": [reply(200), reply(401)],
+                    "/auth/login": [reply(200)] });
+        show();
+        const button = await screen.findByRole("button", { name: "leave" });
+        await act(async () => { fireEvent.click(button); fireEvent.click(button); });
+        expect(calls.filter((c) => c.url === "/auth/logout").length).toBe(1);
+        expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("shows no failure when the session had already ended", async () => {
+        stubFetch({ "/auth/me": [me()], "/auth/logout": [reply(401)] });
+        show();
+        const button = await screen.findByRole("button", { name: "leave" });
+        await act(async () => { fireEvent.click(button); });
+        expect(screen.getByRole("button", { name: "Sign in" })).toBeDefined();
+        expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("says when signing out failed, above the app, and drops it at the next sign-in", async () => {
+        stubFetch({ "/auth/me": [me(), me()], "/auth/logout": [reply(500, { detail: "Server error" })],
+                    "/status": [reply(401)], "/auth/login": [reply(200)] });
+        show();
+        const button = await screen.findByRole("button", { name: "leave" });
+        await act(async () => { fireEvent.click(button); });
+        const alert = screen.getByRole("alert");
+        expect(alert.textContent).toBe("Sign out failed: Server error");
+        expect(alert.closest(".auth-notice")).not.toBeNull();
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: "request" })); });
+        type("User name", "ann");
+        type("Password", "secret words here");
+        await act(async () => { fireEvent.click(screen.getByRole("button", { name: "Sign in" })); });
+        expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("shows sign-in when enforcement was turned on under an open page", async () => {
+        stubFetch({ "/auth/me": [reply(409), reply(401)], "/status": [reply(401)] });
+        show();
+        const button = await screen.findByRole("button", { name: "request" });
+        await act(async () => { fireEvent.click(button); });
+        expect(await screen.findByRole("button", { name: "Sign in" })).toBeDefined();
+        await waitFor(() => expect(unmounts).toBe(1));
     });
 
     it("returns to sign-in when a request is refused with 401", async () => {
@@ -189,7 +233,7 @@ describe("passwords and signing out", () => {
         show();
         fireEvent.click(await screen.findByRole("button", { name: "request" }));
         expect(await screen.findByRole("button", { name: "Sign in" })).toBeDefined();
-        expect(unmounts).toBe(1);
+        await waitFor(() => expect(unmounts).toBe(1));
     });
 
     it("keeps the app when a request fails on the network", async () => {

@@ -8,10 +8,14 @@
 import { fetchMe } from "./authApi";
 
 export interface AuthSession { name: string; csrf: string }
-export interface AuthHandlers { onSignedOut(): void; onUserChanged(): void }
+export interface AuthHandlers {
+    onSignedOut(): void;
+    onUserChanged(): void;
+    onRefusedWithoutSession(): void;           // a 401 while nobody is signed in
+}
 
 let session: AuthSession | null = null;          // memory only: never storage, never a log
-let handlers: AuthHandlers = { onSignedOut() {}, onUserChanged() {} };
+let handlers: AuthHandlers = { onSignedOut() {}, onUserChanged() {}, onRefusedWithoutSession() {} };
 
 export function setAuthSession(next: AuthSession | null): void { session = next; }
 export function setAuthHandlers(next: AuthHandlers): void { handlers = next; }
@@ -28,7 +32,11 @@ export async function apiFetch(input: string, init?: RequestInit): Promise<Respo
     const changes = method !== "GET" && method !== "HEAD";
     const used = session;
     let resp = await send(input, init, used && changes ? used.csrf : null);
-    if (!used) return resp;
+    if (!used) {
+        // Enforcement may have been turned on under a page that was loaded without it.
+        if (resp.status === 401) handlers.onRefusedWithoutSession();
+        return resp;
+    }
     if (resp.status === 403 && changes) {
         // Another tab may have signed in again and rotated the session. A changed token means
         // the refusal came before the request ran, so repeating it once is safe.
